@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Day Flow</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#">Day Flow</a>
+    <nav>
+      <button class="nav-link active" data-section="calendar">Календарь</button>
+      <button class="nav-link" data-section="news">Новости</button>
+      <button class="nav-link" data-section="profile">Профиль</button>
+    </nav>
+  </header>
+
+  <main>
+    <section id="calendar-section" class="section active-section">
+      <div class="layout">
+        <aside class="calendar-panel">
+          <div class="calendar-header">
+            <button id="prev-month" class="icon-button" aria-label="Предыдущий месяц">&lt;</button>
+            <h2 id="month-title"></h2>
+            <button id="next-month" class="icon-button" aria-label="Следующий месяц">&gt;</button>
+          </div>
+          <div class="weekdays">
+            <span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span>
+            <span>Пт</span><span>Сб</span><span>Вс</span>
+          </div>
+          <div id="calendar-grid" class="calendar-grid"></div>
+        </aside>
+
+        <div class="day-panel">
+          <div class="day-heading">
+            <div>
+              <p class="eyebrow">Выбранный день</p>
+              <h1 id="selected-date-title"></h1>
+            </div>
+            <div class="day-actions">
+              <button id="add-task-button" class="primary-button">Задача на день</button>
+              <button id="add-habit-button" class="secondary-button">Привычка</button>
+            </div>
+          </div>
+
+          <section class="day-list-section">
+            <h2>Задачи на этот день</h2>
+            <div class="habit-list" id="task-list"></div>
+          </section>
+          <section class="day-list-section">
+            <h2>Повторяющиеся привычки</h2>
+            <div class="habit-list" id="habit-list"></div>
+          </section>
+
+          <div class="fortune-grid">
+            <article class="card">
+              <p class="eyebrow">Гороскоп</p>
+              <h3 id="zodiac-name">Знак не установлен</h3>
+              <p id="horoscope-text">Создайте профиль и выберите дату.</p>
+            </article>
+            <article class="card">
+              <p class="eyebrow">Таро</p>
+              <h3 id="tarot-name">Карта не выбрана</h3>
+              <p id="tarot-meaning"></p>
+            </article>
+            <article class="card dice-card">
+              <p class="eyebrow">Кубик</p>
+              <div id="dice-value" class="dice">?</div>
+              <button id="reroll-button" class="secondary-button">Выбрать заново</button>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="news-section" class="section">
+      <div class="page-heading">
+        <div>
+          <p class="eyebrow">Актуальная подборка</p>
+          <h1>Новости</h1>
+        </div>
+        <button id="refresh-news" class="secondary-button">Обновить</button>
+      </div>
+      <div id="news-list" class="news-list"></div>
+    </section>
+
+    <section id="profile-section" class="section">
+      <div class="profile-card">
+        <p class="eyebrow">Персональные данные</p>
+        <h1>Профиль</h1>
+        <form id="profile-form">
+          <label>
+            Имя
+            <input id="profile-name" type="text" maxlength="100" placeholder="Ваше имя">
+          </label>
+          <label>
+            Дата рождения
+            <input id="profile-birth-date" type="date" min="1950-01-01">
+            <small>Укажите дату с 1 января 1950 года по сегодняшний день.</small>
+            <small id="birth-date-error" class="field-error" role="alert" hidden></small>
+          </label>
+          <label>
+            Интересы
+            <input id="profile-interests" type="text" placeholder="технологии, спорт, наука">
+            <small>Разделяйте интересы запятыми</small>
+          </label>
+          <div class="profile-summary">
+            <div><span>Возраст</span><strong id="profile-age">—</strong></div>
+            <div><span>Знак зодиака</span><strong id="profile-zodiac">—</strong></div>
+          </div>
+          <button class="primary-button" type="submit">Сохранить профиль</button>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="habit-dialog">
+    <form id="habit-form" method="dialog">
+      <h2 id="habit-dialog-title">Новая привычка</h2>
+      <input id="habit-id" type="hidden">
+      <input id="entry-type" type="hidden">
+      <label>
+        Название
+        <input id="habit-title" type="text" maxlength="100" required>
+      </label>
+      <label>
+        Описание
+        <textarea id="habit-description" maxlength="255"></textarea>
+      </label>
+      <div class="dialog-actions">
+        <button id="close-habit-dialog" type="button" class="secondary-button">Отмена</button>
+        <button type="submit" class="primary-button">Сохранить</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
