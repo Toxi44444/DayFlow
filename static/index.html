@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Day Flow</title>
-  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/styles.css?v=5">
 </head>
 <body>
   <header class="topbar">
@@ -53,6 +53,19 @@
             <div class="habit-list" id="habit-list"></div>
           </section>
 
+          <section class="card intention-card">
+            <p class="eyebrow">Намерение на день</p>
+            <label for="daily-intention">На чём вы хотите сосредоточиться сегодня?</label>
+            <div class="intention-controls">
+              <input id="daily-intention" type="text" maxlength="255" placeholder="Например: уделить время отдыху">
+              <div class="intention-actions">
+                <button id="save-intention" class="secondary-button" type="button">Сохранить</button>
+                <button id="delete-intention" class="secondary-button" type="button">Удалить</button>
+              </div>
+            </div>
+            <p class="entertainment-note">Гороскоп и другие материалы ниже — развлекательные, не являются советом или предсказанием.</p>
+          </section>
+
           <div class="fortune-grid">
             <article class="card">
               <p class="eyebrow">Гороскоп</p>
@@ -63,11 +76,14 @@
               <p class="eyebrow">Таро</p>
               <h3 id="tarot-name">Карта не выбрана</h3>
               <p id="tarot-meaning"></p>
+              <button id="draw-tarot" class="secondary-button" type="button">Выбрать карту</button>
+              <p class="entertainment-note">Развлекательный элемент. Карту можно выбрать один раз для каждой даты.</p>
             </article>
             <article class="card dice-card">
               <p class="eyebrow">Кубик</p>
               <div id="dice-value" class="dice">?</div>
-              <button id="reroll-button" class="secondary-button">Выбрать заново</button>
+              <button id="roll-dice" class="secondary-button" type="button">Бросить кубик</button>
+              <p class="entertainment-note">Развлекательный элемент. Повторное нажатие выполнит новый бросок.</p>
             </article>
           </div>
         </div>
@@ -81,7 +97,9 @@
           <h1>Новости</h1>
         </div>
         <button id="refresh-news" class="secondary-button">Обновить</button>
+        <button id="reset-news-adaptation" class="secondary-button">Сбросить оценки</button>
       </div>
+      <div id="news-status" class="news-status" role="status" hidden></div>
       <div id="news-list" class="news-list"></div>
     </section>
 
@@ -93,17 +111,19 @@
           <label>
             Имя
             <input id="profile-name" type="text" maxlength="100" placeholder="Ваше имя">
+            <small id="profile-name-error" class="field-error" role="alert" hidden></small>
           </label>
           <label>
             Дата рождения
-            <input id="profile-birth-date" type="date" min="1950-01-01">
+            <input id="profile-birth-date" type="date" min="1950-01-01" required>
             <small>Укажите дату с 1 января 1950 года по сегодняшний день.</small>
             <small id="birth-date-error" class="field-error" role="alert" hidden></small>
           </label>
           <label>
             Интересы
             <input id="profile-interests" type="text" placeholder="технологии, спорт, наука">
-            <small>Разделяйте интересы запятыми</small>
+            <small>Разделяйте интересы запятыми без пробелов, например: Наука,Спорт.</small>
+            <small id="profile-interests-error" class="field-error" role="alert" hidden></small>
           </label>
           <div class="profile-summary">
             <div><span>Возраст</span><strong id="profile-age">—</strong></div>
@@ -135,7 +155,17 @@
     </form>
   </dialog>
 
+  <dialog id="habit-history-dialog">
+    <div class="history-dialog-content">
+      <h2 id="habit-history-title">История привычки</h2>
+      <div id="habit-history-list" class="history-list"></div>
+      <div class="dialog-actions">
+        <button id="close-history-dialog" type="button" class="secondary-button">Закрыть</button>
+      </div>
+    </div>
+  </dialog>
+
   <div id="toast" class="toast" role="status"></div>
-  <script src="/app.js"></script>
+  <script src="/app.js?v=9"></script>
 </body>
 </html>

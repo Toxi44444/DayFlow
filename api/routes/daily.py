@@ -1,13 +1,14 @@
 import random
 from datetime import date
 
-from fastapi import APIRouter
-from sqlalchemy import select
+from fastapi import APIRouter, HTTPException, status
+from sqlalchemy import select, update
 
-from api.database import SessionDep
-from api.models import DailyFortune, Profile
+from database import SessionDep
+from models.daily import DailyFortune
+from models.profile import Profile
 from api.routes.profile import zodiac_sign
-from api.schemas import DailyFortuneResponse
+from schemas.daily import DailyFortuneResponse, DailyIntentionUpdate
 
 router = APIRouter(prefix="/daily", tags=["Daily"])
 
@@ -37,50 +38,96 @@ HOROSCOPE_HINTS = {
 }
 
 
-@router.get("/{selected_date}", response_model=DailyFortuneResponse)
-async def get_daily(selected_date: date, session: SessionDep):
+async def get_or_create_daily(
+    selected_date: date,
+    session: SessionDep,
+) -> DailyFortune:
+    profile_result = await session.execute(select(Profile).where(Profile.id == 1))
+    profile = profile_result.scalar_one_or_none()
+    sign = zodiac_sign(profile.birth_date) if profile is not None else "Водолей"
+
     result = await session.execute(
         select(DailyFortune).where(DailyFortune.date == selected_date)
     )
     fortune = result.scalar_one_or_none()
     if fortune is not None:
+        fortune.zodiac_sign = sign
+        fortune.horoscope = HOROSCOPE_HINTS[sign]
         return fortune
 
-    profile_result = await session.execute(select(Profile).where(Profile.id == 1))
-    profile = profile_result.scalar_one_or_none()
-    sign = (
-        zodiac_sign(profile.birth_date)
-        if profile is not None and profile.birth_date
-        else "Водолей"
-    )
-
-    tarot_card, tarot_meaning = random.choice(TAROT_CARDS)
     fortune = DailyFortune(
         date=selected_date,
         zodiac_sign=sign,
         horoscope=HOROSCOPE_HINTS[sign],
-        tarot_card=tarot_card,
-        tarot_meaning=tarot_meaning,
-        dice=random.randint(1, 6),
     )
     session.add(fortune)
+    await session.flush()
+    return fortune
+
+
+@router.get("/{selected_date}", response_model=DailyFortuneResponse)
+async def get_daily(selected_date: date, session: SessionDep):
+    fortune = await get_or_create_daily(selected_date, session)
     await session.commit()
     await session.refresh(fortune)
     return fortune
 
 
-@router.post("/{selected_date}/reroll", response_model=DailyFortuneResponse)
-async def reroll_daily(selected_date: date, session: SessionDep):
-    result = await session.execute(
-        select(DailyFortune).where(DailyFortune.date == selected_date)
-    )
-    fortune = result.scalar_one_or_none()
-    if fortune is None:
-        return await get_daily(selected_date, session)
+@router.put("/{selected_date}/intention", response_model=DailyFortuneResponse)
+async def set_daily_intention(
+    selected_date: date,
+    data: DailyIntentionUpdate,
+    session: SessionDep,
+):
+    fortune = await get_or_create_daily(selected_date, session)
+    fortune.intention = data.intention
+    await session.commit()
+    await session.refresh(fortune)
+    return fortune
+
+
+@router.delete("/{selected_date}/intention", response_model=DailyFortuneResponse)
+async def delete_daily_intention(selected_date: date, session: SessionDep):
+    fortune = await get_or_create_daily(selected_date, session)
+    fortune.intention = None
+    await session.commit()
+    await session.refresh(fortune)
+    return fortune
+
+
+@router.post("/{selected_date}/tarot", response_model=DailyFortuneResponse)
+async def draw_tarot(selected_date: date, session: SessionDep):
+    fortune = await get_or_create_daily(selected_date, session)
+    if fortune.tarot_card is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Карта Таро на этот день уже выбрана.",
+        )
 
     tarot_card, tarot_meaning = random.choice(TAROT_CARDS)
-    fortune.tarot_card = tarot_card
-    fortune.tarot_meaning = tarot_meaning
+    result = await session.execute(
+        update(DailyFortune)
+        .where(
+            DailyFortune.id == fortune.id,
+            DailyFortune.tarot_card.is_(None),
+        )
+        .values(tarot_card=tarot_card, tarot_meaning=tarot_meaning)
+    )
+    if result.rowcount != 1:
+        await session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Карта Таро на этот день уже выбрана.",
+        )
+
+    await session.commit()
+    await session.refresh(fortune)
+    return fortune
+
+
+@router.post("/{selected_date}/dice", response_model=DailyFortuneResponse)
+async def roll_dice(selected_date: date, session: SessionDep):
+    fortune = await get_or_create_daily(selected_date, session)
     fortune.dice = random.randint(1, 6)
     await session.commit()
     await session.refresh(fortune)

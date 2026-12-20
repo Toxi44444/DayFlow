@@ -3,9 +3,9 @@ from datetime import date
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
 
-from api.database import SessionDep
-from api.models import Habit, HabitCompletion
-from api.schemas import (
+from database import SessionDep
+from models.habits import Habit, HabitCompletion
+from schemas.habits import (
     CalendarEntry,
     HabitCompletionResponse,
     HabitCompletionUpdate,

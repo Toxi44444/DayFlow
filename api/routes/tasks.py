@@ -3,9 +3,9 @@ from datetime import date
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
 
-from api.database import SessionDep
-from api.models import DailyTask
-from api.schemas import DailyTaskCreate, DailyTaskResponse, DailyTaskUpdate
+from database import SessionDep
+from models.tasks import DailyTask
+from schemas.tasks import DailyTaskCreate, DailyTaskResponse, DailyTaskUpdate
 
 router = APIRouter(prefix="/tasks", tags=["Daily tasks"])
 

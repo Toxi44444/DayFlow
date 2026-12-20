@@ -1,15 +1,18 @@
+import asyncio
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 from xml.etree import ElementTree
 import re
+from threading import BoundedSemaphore
 
 import httpx
 from fastapi import APIRouter, HTTPException
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
-from api.database import SessionDep
-from api.models import NewsArticle, NewsFeedback, Profile
-from api.schemas import NewsArticleResponse, NewsFeedbackUpdate
+from database import SessionDep
+from models.news import NewsArticle, NewsFeedback
+from models.profile import Profile
+from schemas.news import NewsArticleResponse, NewsFeedbackUpdate
 
 router = APIRouter(prefix="/news", tags=["News"])
 
@@ -19,6 +22,21 @@ FEEDS = [
     ("Технологии", "https://feeds.bbci.co.uk/news/technology/rss.xml"),
     ("Наука", "https://feeds.bbci.co.uk/news/science_and_environment/rss.xml"),
 ]
+NEWS_REFRESH_TIMEOUT_SECONDS = 10
+NEWS_REFRESH_LOCK = BoundedSemaphore(1)
+
+
+async def fetch_feed(
+    client: httpx.AsyncClient,
+    category: str,
+    feed_url: str,
+) -> tuple[str, str | None, str | None]:
+    try:
+        response = await client.get(feed_url)
+        response.raise_for_status()
+        return category, response.text, None
+    except httpx.HTTPError as error:
+        return category, None, f"Не удалось получить новости: {error}"
 
 
 def parse_feed(xml_text: str, category: str) -> list[dict]:
@@ -54,33 +72,78 @@ def parse_feed(xml_text: str, category: str) -> list[dict]:
 
 @router.post("/refresh")
 async def refresh_news(session: SessionDep):
+    if not NEWS_REFRESH_LOCK.acquire(blocking=False):
+        raise HTTPException(
+            status_code=503,
+            detail="Обновление новостей уже выполняется. Попробуйте через несколько секунд.",
+            headers={"Retry-After": str(NEWS_REFRESH_TIMEOUT_SECONDS)},
+        )
+
     fetched = 0
-    async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
-        for category, feed_url in FEEDS:
+    errors = []
+    try:
+        timeout = httpx.Timeout(NEWS_REFRESH_TIMEOUT_SECONDS)
+        limits = httpx.Limits(
+            max_connections=len(FEEDS),
+            max_keepalive_connections=len(FEEDS),
+        )
+        async with httpx.AsyncClient(
+            timeout=timeout,
+            limits=limits,
+            follow_redirects=True,
+        ) as client:
             try:
-                response = await client.get(feed_url)
-                response.raise_for_status()
-                for article_data in parse_feed(response.text, category):
+                results = await asyncio.wait_for(
+                    asyncio.gather(
+                        *(fetch_feed(client, category, url) for category, url in FEEDS)
+                    ),
+                    timeout=NEWS_REFRESH_TIMEOUT_SECONDS,
+                )
+            except asyncio.TimeoutError:
+                results = [
+                    (
+                        category,
+                        None,
+                        f"Источник не ответил за {NEWS_REFRESH_TIMEOUT_SECONDS} секунд.",
+                    )
+                    for category, _ in FEEDS
+                ]
+
+        for category, xml_text, fetch_error in results:
+            if fetch_error is not None:
+                errors.append(
+                    {"source": category, "message": fetch_error}
+                )
+                continue
+
+            try:
+                for article_data in parse_feed(xml_text or "", category):
                     exists = await session.execute(
-                        select(NewsArticle).where(
-                            NewsArticle.url == article_data["url"]
-                        )
+                        select(NewsArticle).where(NewsArticle.url == article_data["url"])
                     )
                     if exists.scalar_one_or_none() is None:
                         session.add(NewsArticle(**article_data))
                         fetched += 1
-            except (httpx.HTTPError, ElementTree.ParseError):
-                continue
+            except ElementTree.ParseError:
+                errors.append(
+                    {
+                        "source": category,
+                        "message": "Источник вернул некорректный RSS.",
+                    }
+                )
 
-    await session.commit()
-    return {"fetched": fetched}
+        await session.commit()
+        return {"fetched": fetched, "errors": errors}
+    finally:
+        NEWS_REFRESH_LOCK.release()
 
 
 @router.get("/", response_model=list[NewsArticleResponse])
 async def get_news(session: SessionDep):
     profile_result = await session.execute(select(Profile).where(Profile.id == 1))
     profile = profile_result.scalar_one_or_none()
-    interests = [item.lower() for item in (profile.interests or [])]
+    profile_interests = profile.interests if profile is not None else []
+    interests = [item.lower() for item in (profile_interests or [])]
 
     articles_result = await session.execute(
         select(NewsArticle).order_by(NewsArticle.published_at.desc())
@@ -95,51 +158,56 @@ async def get_news(session: SessionDep):
 
     ranked = []
     for article in articles:
-        haystack = f"{article.title} {article.category} {article.summary or ''}".lower()
-        score = sum(
-            3
-            for interest in interests
-            if interest and (interest in haystack or interest in article.category.lower())
+        category = article.category.lower()
+        content = f"{article.title} {article.summary or ''}".lower()
+        category_matches = [interest for interest in interests if interest in category]
+        content_matches = [interest for interest in interests if interest in content]
+        rating = feedback_by_article.get(article.id)
+        feedback_priority = {
+            "interesting": 1,
+            "not_interesting": -1,
+        }.get(rating, 0)
+
+        if category_matches:
+            reason = (
+                f"Приоритет выше: категория «{article.category}» совпадает "
+                f"с интересом «{category_matches[0]}»."
+            )
+        elif content_matches:
+            reason = (
+                f"Приоритет выше новостей без совпадений: содержание связано "
+                f"с интересом «{content_matches[0]}»."
+            )
+        elif interests:
+            reason = "Приоритет ниже: новость не совпала с указанными интересами."
+        else:
+            reason = "Общий приоритет: интересы не указаны."
+
+        if rating == "interesting":
+            reason += " Вы отметили эту новость как интересную."
+        elif rating == "not_interesting":
+            reason += " Позиция снижена по вашей отметке «не интересно»."
+
+        timestamp = 0.0
+        if article.published_at is not None:
+            try:
+                timestamp = article.published_at.timestamp()
+            except (OverflowError, OSError, ValueError):
+                timestamp = 0.0
+
+        ranked.append(
+            (
+                bool(category_matches),
+                bool(category_matches or content_matches),
+                feedback_priority,
+                timestamp,
+                article,
+                rating,
+                reason,
+            )
         )
 
-        rating = feedback_by_article.get(article.id)
-        if rating == "interesting":
-            score += 5
-            if article.category.lower() in haystack:
-                score += 2
-        elif rating == "not_interesting":
-            score -= 5
-
-        reasons = []
-        matched_interests = [
-            interest
-            for interest in interests
-            if interest and interest in haystack
-        ]
-        if matched_interests:
-            reasons.append(
-                "соответствует интересу: " + ", ".join(matched_interests[:3])
-            )
-        if rating == "interesting":
-            reasons.append("вам ранее понравилась похожая новость")
-        elif rating == "not_interesting":
-            reasons.append("понижено после отметки «не интересно»")
-        if not reasons:
-            reasons.append("показано как актуальная новость категории " + article.category)
-
-        ranked.append((score, article, rating, "; ".join(reasons)))
-
-    def sort_key(item):
-        published_at = item[1].published_at
-        timestamp = 0
-        if published_at is not None:
-            try:
-                timestamp = published_at.timestamp()
-            except (OverflowError, OSError, ValueError):
-                timestamp = 0
-        return item[0], timestamp
-
-    ranked.sort(key=sort_key, reverse=True)
+    ranked.sort(key=lambda item: item[:4], reverse=True)
 
     return [
         NewsArticleResponse(
@@ -153,7 +221,7 @@ async def get_news(session: SessionDep):
             reason=reason,
             rating=rating,
         )
-        for score, article, rating, reason in ranked[:30]
+        for _, _, _, _, article, rating, reason in ranked[:30]
     ]
 
 
@@ -184,3 +252,10 @@ async def set_news_feedback(
 
     await session.commit()
     return {"article_id": article_id, "rating": feedback_data.rating}
+
+
+@router.delete("/feedback")
+async def reset_news_feedback(session: SessionDep):
+    result = await session.execute(delete(NewsFeedback))
+    await session.commit()
+    return {"deleted": result.rowcount or 0}

@@ -3,9 +3,9 @@ from datetime import date
 from fastapi import APIRouter
 from sqlalchemy import select
 
-from api.database import SessionDep
-from api.models import Profile
-from api.schemas import ProfileResponse, ProfileUpdate
+from database import SessionDep
+from models.profile import Profile
+from schemas.profile import ProfileResponse, ProfileUpdate
 
 router = APIRouter(prefix="/profile", tags=["Profile"])
 
