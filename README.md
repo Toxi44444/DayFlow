@@ -6,7 +6,7 @@
 
 **Главный дашборд**
 
-![Главный дашборд](screenshots/main_dashbord.png)
+![Главный дашборд](screenshots/main_dashboard.png)
 
 **Профиль**
 
