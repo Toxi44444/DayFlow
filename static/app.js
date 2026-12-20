@@ -571,8 +571,13 @@ document.querySelector("#profile-form").addEventListener("submit", async (event)
       profile.age === null ? "—" : profile.age;
     document.querySelector("#profile-zodiac").textContent =
       profile.zodiac_sign || "—";
-    loadSelectedDay();
-    showToast("Профиль сохранён");
+    await loadSelectedDay();
+    const newsUpdated = await loadNews();
+    showToast(
+      newsUpdated
+        ? "Профиль сохранён, новостная подборка обновлена"
+        : "Профиль сохранён, но не удалось обновить новостную подборку"
+    );
   } catch (error) {
     if (error.message.toLocaleLowerCase("ru").includes("дата рождения")) {
       showBirthDateError(error.message);
@@ -600,7 +605,7 @@ async function loadNews() {
     const articles = await api("/news/");
     if (!articles.length) {
       newsList.innerHTML = `<div class="empty-state">Новостей пока нет. Нажмите «Обновить».</div>`;
-      return;
+      return true;
     }
 
     newsList.innerHTML = "";
@@ -628,8 +633,10 @@ async function loadNews() {
       );
       newsList.appendChild(card);
     });
+    return true;
   } catch (error) {
     newsList.innerHTML = `<div class="empty-state">${escapeHTML(error.message)}</div>`;
+    return false;
   }
 }
 
